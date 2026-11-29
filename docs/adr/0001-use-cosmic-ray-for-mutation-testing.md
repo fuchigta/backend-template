@@ -1,69 +1,35 @@
-# 1. Use cosmic-ray for mutation testing
+# ミューテーションテストに cosmic-ray を使う
 
 ## Status
 
-Accepted.
-
-Recorded on 2026-11-29, after the decision was made and implemented in
-PR #7 (tool choice, diff-only runs on pull requests, equivalent mutant
-handling) and PR #8 (ratchet for the full run on master).
+Accepted（決定後に記録したもの。記録日は 2026-11-29。決定の根拠は PR #7（ツールの選定、PR での差分実行、等価ミュータントの扱い）と PR #8（master のフル実行のラチェット））
 
 ## Context
 
-Line and branch coverage do not show whether the tests notice a real
-logic bug, such as a flipped condition or an off-by-one boundary. We
-wanted mutation testing on `src/` as a quality gate in CI.
+行カバレッジや分岐カバレッジでは、条件の反転や境界の off-by-one のような本物のロジックの誤りをテストが捕まえられるかは分からない。そこで `src/` を対象に、CI の品質ゲートとしてミューテーションテストを入れたかった。
 
-The first candidate was mutmut:
+最初の候補は mutmut だった。
 
-- The latest mutmut (3.x) does not work with this repository. It rejects
-  module names that start with `src.`, and the tests and the entry point
-  import the app as `src.api.*`. Changing that import layout was out of
-  scope.
-- The older mutmut 2.x line works, but it has had no release since
-  2024-08 and depends on a package that already emits warnings on Python
-  3.12, so it is a future breakage risk.
+- 最新の mutmut（3.x）はこのリポジトリでは動かない。`src.` で始まるモジュール名を受け付けないが、テストとエントリポイントはアプリを `src.api.*` として import している。この import 構成を変えることは範囲外とした。
+- 旧版の 2.x 系は動くが、2024-08 以降リリースが無く、依存パッケージが Python 3.12 で既に警告を出している。将来壊れるおそれがある。
 
-cosmic-ray 8.9.0 works with the `src.` layout, is actively maintained,
-and can skip mutants outside the lines changed in git.
+cosmic-ray 8.9.0 は `src.` 始まりの構成で動き、保守も続いており、git の差分に掛からないミュータントを飛ばす仕組みを持っている。
 
-Some mutants are equivalent: they change the code but not its behaviour,
-so no test can kill them. cosmic-ray's exclusion pragma
-(`cr-filter-pragma`) works per line, not per mutant. A pragma on a line
-skips every mutant on that line, including the ones that the tests kill
-today and that would catch a real regression.
+ミュータントの中には、コードは変わっても挙動が変わらず、どのテストでも殺せない equivalent mutant（等価ミュータント）がある。cosmic-ray の除外プラグマ（`cr-filter-pragma`）はミュータント単位ではなく行単位で効く。ある行にプラグマを付けると、その行のミュータントがすべて飛ばされる。今テストで殺せていて、本物の退行を捕まえるはずのミュータントまで含まれる。
 
 ## Decision
 
-- Use cosmic-ray (8.9.0 at the time) for mutation testing of `src/`.
-  mutmut is not used.
-- Pull requests run only the mutants on changed lines, and any survivor
-  fails the job.
-- Pushes to master run every mutant. The job fails when more mutants
-  survive than a fixed limit (`MAX_SURVIVING_MUTANTS`, 9 at the time).
-  The limit is a ratchet: it is lowered when a known survivor goes away,
-  and never raised to let a new survivor through.
-- Equivalent mutants:
-  - The pragma is used only on lines where every mutant is equivalent.
-    That was 3 lines in `src/api/models.py`.
-  - The 9 equivalent mutants in `src/api/main.py` share their lines with
-    mutants that the tests kill, so they get no pragma. They are kept as
-    known survivors, and the ratchet limit accepts exactly them. PR #7
-    lists each one and why it is equivalent.
+- `src/` のミューテーションテストには cosmic-ray（当時 8.9.0）を使う。mutmut は使わない。
+- PR では、変更した行に掛かるミュータントだけを実行し、1 件でも生き残ればジョブを失敗させる。
+- master への push では全ミュータントを実行し、生き残りが上限（`MAX_SURVIVING_MUTANTS`、当時 9）を超えたらジョブを失敗させる。上限はラチェットとして扱い、既知の生き残りが減ったら下げ、新しい生き残りを通すために上げることはしない。
+- 等価ミュータントの扱い:
+  - プラグマは、その行のミュータントがすべて等価である行にだけ付ける。該当したのは `src/api/models.py` の 3 行である。
+  - `src/api/main.py` の等価ミュータント 9 件は、テストで殺せているミュータントと同じ行にあるため、プラグマを付けない。「既知の生き残り」として残し、ラチェットの上限でちょうどこれらを受ける。各ミュータントと等価である理由は PR #7 に一覧がある。
 
 ## Consequences
 
-- The mutation score went from 73.3% before the tests added for
-  surviving mutants (PR #7) to 92.0% (PR #8). The remaining survivors
-  are the 9 known equivalent mutants in `main.py`.
-- Pull request runs stay short because only changed lines are mutated.
-  The full run on master takes about 4 minutes.
-- A pull request that touches a line with a known survivor fails the
-  diff-only check even when behaviour does not change. PR #14 hit this
-  after a reformat and accepted the red check instead of adding a
-  pragma.
-- The limit of 9 has to be kept in step with the list of known survivors
-  by hand.
-- Survivors that exposed an open spec question (task ID numbering) led
-  to a spec decision first: PR #8 added the numbering rules to
-  `openapi.yaml` and then pinned them with tests.
+- ミューテーションスコアは、生き残ったミュータントに対するテストを足す前の 73.3%（PR #7）から 92.0%（PR #8）になった。残る生き残りは `main.py` の既知の等価ミュータント 9 件である。
+- PR では変更した行だけを変異させるので、実行は短く済む。master のフル実行は約 4 分かかる。
+- 既知の生き残りがある行に触る PR は、挙動を変えていなくても差分実行で失敗する。PR #14 では整形でこの状況になり、プラグマを足さずに赤いチェックを受け入れた。
+- 上限の 9 は、既知の生き残りの一覧と手で揃えておく必要がある。
+- 未決の仕様（タスク ID の採番）を示す生き残りについては、先に仕様を決めた。PR #8 で採番規則を `openapi.yaml` に書き、そのうえでテストで固定した。
