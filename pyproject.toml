@@ -31,7 +31,9 @@ target-version = "py312"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "T20", "PYI"]
+# TD and FIX enforce the CLAUDE.md rule against leaving TODO comments in
+# committed code: FIX flags TODO/FIXME/XXX/HACK, TD checks TODO comment format.
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "T20", "PYI", "TD", "FIX"]
 # E501 (line too long) is off: ruff format still wraps code at line-length,
 # but long lines it cannot wrap, such as the single-line PEP 316 contracts that
 # CrossHair reads from docstrings, are allowed.
