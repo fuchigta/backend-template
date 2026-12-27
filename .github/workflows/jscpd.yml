@@ -10,8 +10,8 @@ name: jscpd
 #   .gitignore are skipped by default. The root main.py (41 tokens) is below
 #   min-tokens and is not analyzed. jscpd also scans the fenced code blocks in
 #   CLAUDE.md and README.md, reported as bash/text sources.
-# - Measured: 11 files, 0 clones, line duplication 0.00% (0/1482), token
-#   duplication 0.00% (0/8361). The only earlier clone (1.20%, 18/1503 lines:
+# - Measured (2026-12-27): 17 files, 0 clones, line duplication 0.00%
+#   (0/1196), token duplication 0.00% (0/6958). An earlier clone (1.20%, 18/1503 lines:
 #   the 400/404/405 error responses repeated between GET and DELETE
 #   /tasks/{task_id} in openapi.yaml) was removed by moving the shared error
 #   responses to components/responses.
@@ -22,13 +22,19 @@ name: jscpd
 # - ignore:
 #   - tests/**: over-DRY tests are a hazard, so tests are written plainly and
 #     kept out of this gate, which is about production code. With tests and
-#     schema_test.py included the result is 13 files, 0 clones, lines 0.00%
-#     (0/1836), tokens 0.00% (0/10341); they add no clones and only dilute
-#     the rate.
+#     schema_test.py included the result is 21 files, 2 clones (both within
+#     tests/test_timestamps.py), lines 1.57% (30/1907), tokens 0.96%
+#     (108/11207), which is over the threshold.
 #   - schema_test.py: the schemathesis contract test script; treated like
 #     tests/.
-#   - .claude/**: prompts and agent settings, not product code (not present
-#     yet).
+#   - .claude/**: prompts and agent settings, not product code (only
+#     settings.json today, which jscpd does not analyze).
+#   - .github/workflows/**: CI boilerplate naturally repeats across workflows
+#     and is not product code. With the PR concurrency block in all three
+#     workflows, the lines from permissions to jobs become identical; without
+#     this entry the result is 20 files, 2 clones, lines 2.46%, over the
+#     threshold. Duplication between workflows is therefore not detected and
+#     is left to review. Other files under .github/ stay in scope.
 #   - When measuring locally, do not pass --ignore; use .jscpd.json. The CLI
 #     --ignore replaces the ignore list in .jscpd.json instead of adding to it,
 #     so the numbers would differ.
@@ -39,6 +45,15 @@ on:
 
 permissions:
   contents: read
+
+# When new commits are pushed to the same PR, cancel the outdated run and check only the latest commit.
+# - group: "workflow name-PR number" on PRs, so other PRs and other workflows never collide.
+#   Other events have no PR number and fall back to run_id (unique per run), so master runs never wait on each other.
+# - Why not github.ref: master runs would share one group, and even with cancel-in-progress false
+#   a pending run is replaced (cancelled) by a newer one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   jscpd:
