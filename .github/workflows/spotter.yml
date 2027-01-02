@@ -1,0 +1,59 @@
+name: spotter
+
+# Check commit subjects and diffs with spotter (https://github.com/fuchigta/spotter).
+# The checks and the reasons for them are in .spotter.yml. Commits that did not go
+# through the local hooks are caught here.
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+# When new commits are pushed to the same PR, cancel the outdated run and check only the latest commit.
+# The comment in ci.yml explains how the group is chosen.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  spotter:
+    name: spotter
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # When upgrading, change SPOTTER_SHA256 and required_version in .spotter.yml too.
+      # SPOTTER_SHA256 is the line in spotter-linux-amd64.sha256, attached to the release,
+      # in the "hash  file name" form that sha256sum -c reads. It is pinned here
+      # rather than downloaded at run time so that replacing both release assets is
+      # still detected.
+      SPOTTER_VERSION: v0.13.0
+      SPOTTER_SHA256: "3c42ed85b9701f4b1d377ce8b790708159056b00828f63fe6ad816170ea7327b  spotter-linux-amd64"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # spotter walks back to the base commit, so a shallow clone is not enough.
+          fetch-depth: 0
+
+      - name: Install spotter
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 -O \
+            "https://github.com/fuchigta/spotter/releases/download/${SPOTTER_VERSION}/spotter-linux-amd64"
+          echo "$SPOTTER_SHA256" | sha256sum -c -
+          install -m 755 spotter-linux-amd64 spotter
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Spotter doctor
+        run: spotter doctor
+
+      - name: Spotter range
+        run: |
+          range="$(spotter range)"
+          echo "$range"
+          echo "RANGE=$range" >> "$GITHUB_ENV"
+
+      - name: Spotter check
+        run: spotter check --range "$RANGE"
