@@ -54,7 +54,13 @@ uv run pre-commit install           # One-time setup
 uv run pre-commit run --all-files   # Run all hooks manually
 ```
 
-CI (`.github/workflows/ci.yml`) runs ruff check, ruff format --check, mypy, lizard with the thresholds above, cccc, detect-secrets, pytest, `schema_test.py`, pip-audit and diff-based cosmic-ray. CrossHair and jscpd run in their own workflows. Before committing, run the test suite, `schema_test.py`, ruff and mypy at least, and the mutation commands when `src/` changed.
+**Commit and diff checks** ([spotter](https://github.com/fuchigta/spotter), settings in `.spotter.yml`: commit subjects, unwanted files, Markdown links, loosened spotter settings, conflict markers, deleted tests, stale comments). It is a standalone binary, not a uv dependency: download the release named in `required_version` from GitHub Releases, verify it against the attached `.sha256`, and put it on `PATH`.
+```bash
+spotter hooks install                     # One-time setup: commit-msg and pre-push hooks, alongside the pre-commit hook
+spotter check --range origin/master..HEAD # Same checks as CI for the commits on this branch
+```
+
+CI (`.github/workflows/ci.yml`) runs ruff check, ruff format --check, mypy, lizard with the thresholds above, cccc, detect-secrets, pytest, `schema_test.py`, pip-audit and diff-based cosmic-ray. CrossHair, jscpd and spotter run in their own workflows. Before committing, run the test suite, `schema_test.py`, ruff and mypy at least, and the mutation commands when `src/` changed.
 
 ## How to work here
 
