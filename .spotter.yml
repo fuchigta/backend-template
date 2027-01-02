@@ -1,0 +1,67 @@
+# Settings for spotter (https://github.com/fuchigta/spotter), which checks commit
+# subjects and diffs. .github/workflows/spotter.yml and the local git hooks run
+# the same checks from this file.
+# When upgrading, change SPOTTER_VERSION and SPOTTER_SHA256 in the workflow too.
+required_version: v0.13.0
+
+checks:
+  # Dependabot uses build (the prefix in .github/dependabot.yml) for GitHub Actions
+  # and chore for Python security updates.
+  commit-subject:
+    type: commit-subject
+    allowed_types: [feat, fix, perf, refactor, docs, style, test, build, ci, chore, revert]
+
+  # git add -f bypasses .gitignore, so local state and secrets are stopped here too.
+  # Name a settings example env.example rather than .env.example, which is denied.
+  # max_bytes leaves room for uv.lock, the largest tracked file, to grow.
+  unwanted-files:
+    type: unwanted-files
+    max_bytes: 1048576
+    deny:
+      - { paths: '**/.env', reason: 'environment variables and secrets' }
+      - { paths: '**/.env.*', reason: 'environment variables and secrets' }
+      - { paths: '**/*.pem', reason: 'private key' }
+      - { paths: '**/*.key', reason: 'private key' }
+      - { paths: '**/.cache/**', reason: 'local cache (cosmic-ray sessions)' }
+      - { paths: '**/*.{sqlite,sqlite3,db}', reason: 'local database' }
+      - { paths: '**/.coverage', reason: 'coverage output' }
+      - { paths: '**/coverage.xml', reason: 'coverage output' }
+      - { paths: '**/htmlcov/**', reason: 'coverage output' }
+      - { paths: '**/{.schemathesis,schemathesis-report}/**', reason: 'Schemathesis output' }
+      - { paths: '**/.hypothesis/**', reason: 'local Hypothesis example database' }
+      - { paths: '**/*.log', reason: 'log file' }
+
+  # The default (**/*.md) also reads untracked files, and a broken link in a package
+  # under .venv fails every local run. Top-level dot directories are therefore left
+  # out. Add .github/**/*.md or the like here when Markdown is added there.
+  doc-links:
+    type: doc-links
+    docs: ['*.md', '[!.]*/**/*.md']
+    check_anchors: false
+
+  # Loosening a check needs an exemption trailer that names the check and the reason.
+  config-guard:
+    type: config-guard
+
+  # Only changed lines are checked, so lines already in the tree are not affected.
+  diff-content:
+    type: diff-content
+    deny:
+      - { pattern: '^<{7}|^={7}|^>{7}', reason: 'conflict marker' }
+      # net: true lets a test be renamed within its file.
+      - { pattern: '^\s*(async\s+)?def test_', reason: 'deleted test', on: removed, paths: 'tests/**/*.py', net: true }
+      # The rules below stop comments that go stale. They are ported from monban.
+      # A "#" counts as a comment only at the start of a line or after whitespace.
+      # History belongs in the commit message.
+      - { pattern: '(^|\s)#.*(元々|もともと)は', reason: 'comment describes history', paths: '**/*.{py,yml,yaml,toml}' }
+      # Wording tied to the state at the time of writing is left behind when the code changes.
+      - { pattern: '(^|\s)#.*(現状|現在は|当面|とりあえず|ひとまず)', reason: 'comment assumes the state at the time of writing', paths: '**/*.{py,yml,yaml,toml}' }
+      # Counts are forgotten when an item is added or removed. Upper limits and
+      # ordinals (以上, まで, 目 and so on after the counter) are allowed.
+      - { pattern: '(^|\s)#.*(テスト(ケース)?|検査|スキル|ミュータント)\s*[はがを]?\s*([2-9２-９]|[1-9１-９][0-9０-９]+)\s*(件|本|個|種類)([^以未目まずご]|$)', reason: 'comment states a count of tests or checks', paths: '**/*.{py,yml,yaml,toml}' }
+      - { pattern: '(^|\s)#.*([2-9２-９]|[1-9１-９][0-9０-９]+)\s*(件|本|個|種類)の(組み込み)?(テスト(ケース)?|検査|スキル|ミュータント)', reason: 'comment states a count of tests or checks', paths: '**/*.{py,yml,yaml,toml}' }
+      # English form. The number must follow a lowercase word, punctuation or the "#",
+      # so names and versions such as "PEP 316 checks" and "HTTP 404 tests" are allowed.
+      - { pattern: '(^|\s)#(.*([a-z]\s|[(,;:~]))?\s*([2-9]|[1-9][0-9]+)\s+((known|surviving|equivalent|unit|integration|contract|property-based)\s+)*(tests|test cases|checks|mutants)\b', reason: 'comment states a count of tests or checks', paths: '**/*.{py,yml,yaml,toml}' }
+      # Measured values belong in the commit message or in the output of the measuring command.
+      - { pattern: '(^|\s)#.*(実測|計測値|測定値)(の?(最大|最小|平均)?値|結果)?\s*(は|:|：)[^。、をにへがと第]{0,10}[0-9０-９]', reason: 'comment copies a measured value', paths: '**/*.{py,yml,yaml,toml}' }
